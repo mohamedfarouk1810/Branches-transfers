@@ -1188,5 +1188,44 @@
       initDataSource();
     });
   </script>
+  <div id="branchAuthModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#fff;border-radius:12px;max-width:360px;width:100%;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.25);direction:rtl;text-align:right;">
+    <h3 id="branchAuthTitle" style="margin:0 0 8px;font-size:18px;">دخول الفرع</h3>
+    <p style="margin:0 0 12px;font-size:13px;color:#475569;">أدخل كلمة مرور الفرع لفتح لوحة التحويلات وتفعيل التنبيهات.</p>
+    <input id="branchAuthInput" type="password" placeholder="كلمة المرور" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:10px;box-sizing:border-box;" />
+    <div id="branchAuthError" style="display:none;color:#b91c1c;font-size:12px;margin-bottom:10px;">كلمة المرور غير صحيحة</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button id="branchAuthCancel" type="button" style="padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">إلغاء</button>
+      <button id="branchAuthSubmit" type="button" style="padding:8px 16px;border:0;background:#0f2942;color:#fff;border-radius:8px;cursor:pointer;">دخول</button>
+    </div>
+  </div>
+</div>
+  const BRANCH_PASSWORDS = {
+  'المعادي': '1111',
+  'الجلاء': '2222',
+  'دمياط': '3333',
+  'المطار': '4444'
+};
+
+function isBranchUnlocked(branch) {
+  return sessionStorage.getItem('branch_auth_' + branch) === 'ok';
+}
+
+function switchBranchWithAuth(branch) {
+  if (isBranchUnlocked(branch)) {
+    setActiveBranch(branch); // استبدلها باسم دالة تغيير الفرع الحالية لديك
+    return;
+  }
+
+  const entered = prompt(`أدخل كلمة مرور فرع ${branch}:`);
+  if (entered === null) return;
+
+  if (entered.trim() === BRANCH_PASSWORDS[branch]) {
+    sessionStorage.setItem('branch_auth_' + branch, 'ok');
+    setActiveBranch(branch);
+  } else {
+    alert('كلمة مرور الفرع غير صحيحة');
+  }
+}
 </body>
 </html>
