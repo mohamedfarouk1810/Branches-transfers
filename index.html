@@ -1181,14 +1181,15 @@
       }
     }
 
-    // Boot
-    document.addEventListener('DOMContentLoaded', () => {
-      initBranch();
-      generateTransferNo();
-      initDataSource();
-    });
-  </script>
-  <div id="branchAuthModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+      // Boot
+  document.addEventListener('DOMContentLoaded', () => {
+    initBranch();
+    generateTransferNo();
+    initDataSource();
+  });
+</script>
+
+<div id="branchAuthModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:16px;">
   <div style="background:#fff;border-radius:12px;max-width:360px;width:100%;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.25);direction:rtl;text-align:right;">
     <h3 id="branchAuthTitle" style="margin:0 0 8px;font-size:18px;">دخول الفرع</h3>
     <p style="margin:0 0 12px;font-size:13px;color:#475569;">أدخل كلمة مرور الفرع لفتح لوحة التحويلات وتفعيل التنبيهات.</p>
@@ -1200,32 +1201,62 @@
     </div>
   </div>
 </div>
-  const BRANCH_PASSWORDS = {
+
+<script>
+const BRANCH_PASSWORDS = {
   'المعادي': '1111',
   'الجلاء': '2222',
   'دمياط': '3333',
   'المطار': '4444'
 };
 
+let pendingBranchTarget = null;
+let onBranchAuthSuccess = null;
+
 function isBranchUnlocked(branch) {
   return sessionStorage.getItem('branch_auth_' + branch) === 'ok';
 }
 
-function switchBranchWithAuth(branch) {
-  if (isBranchUnlocked(branch)) {
-    setActiveBranch(branch); // استبدلها باسم دالة تغيير الفرع الحالية لديك
-    return;
-  }
-
-  const entered = prompt(`أدخل كلمة مرور فرع ${branch}:`);
-  if (entered === null) return;
-
-  if (entered.trim() === BRANCH_PASSWORDS[branch]) {
-    sessionStorage.setItem('branch_auth_' + branch, 'ok');
-    setActiveBranch(branch);
-  } else {
-    alert('كلمة مرور الفرع غير صحيحة');
-  }
+function openBranchAuthModal(branch, onSuccess) {
+  pendingBranchTarget = branch;
+  onBranchAuthSuccess = onSuccess;
+  document.getElementById('branchAuthTitle').textContent = `دخول فرع ${branch}`;
+  document.getElementById('branchAuthInput').value = '';
+  document.getElementById('branchAuthError').style.display = 'none';
+  document.getElementById('branchAuthModal').style.display = 'flex';
+  setTimeout(() => document.getElementById('branchAuthInput').focus(), 50);
 }
+
+function closeBranchAuthModal(revert = true) {
+  document.getElementById('branchAuthModal').style.display = 'none';
+  if (revert && typeof currentBranch !== 'undefined') {
+    const sel = document.getElementById('branchSelect');
+    if (sel) sel.value = currentBranch;
+  }
+  pendingBranchTarget = null;
+  onBranchAuthSuccess = null;
+}
+
+function guardBranchAccess(branch, onSuccess) {
+  if (isBranchUnlocked(branch)) return onSuccess();
+  openBranchAuthModal(branch, onSuccess);
+}
+
+document.getElementById('branchAuthCancel').addEventListener('click', () => closeBranchAuthModal(true));
+document.getElementById('branchAuthSubmit').addEventListener('click', () => {
+  const val = document.getElementById('branchAuthInput').value.trim();
+  if (BRANCH_PASSWORDS[pendingBranchTarget] === val) {
+    sessionStorage.setItem('branch_auth_' + pendingBranchTarget, 'ok');
+    const cb = onBranchAuthSuccess;
+    closeBranchAuthModal(false);
+    if (typeof cb === 'function') cb();
+  } else {
+    document.getElementById('branchAuthError').style.display = 'block';
+  }
+});
+document.getElementById('branchAuthInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('branchAuthSubmit').click();
+});
+</script>
 </body>
 </html>
