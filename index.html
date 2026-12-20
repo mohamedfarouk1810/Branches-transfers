@@ -1347,7 +1347,7 @@
         osc.type = 'sine';
         osc.frequency.setValueAtTime(880, ctx.currentTime);
         osc.frequency.setValueAtTime(660, ctx.currentTime + 0.16);
-        gain.gain.setValueAtTime(0.14, ctx.currentTime);
+        gain.gain.setValueAtTime(0.6, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
         osc.connect(gain);
         gain.connect(ctx.destination);
