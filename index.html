@@ -147,6 +147,21 @@
       font-weight: 700;
       cursor: pointer;
     }
+    .header-btn {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .header-btn:hover {
+      background: rgba(255, 255, 255, 0.24);
+    }
     .mode-badge {
       font-size: 0.78rem;
       padding: 5px 10px;
@@ -165,6 +180,11 @@
       max-width: 1120px;
       margin: 22px auto 40px;
       padding: 0 16px;
+    }
+    main.locked {
+      filter: blur(6px);
+      pointer-events: none;
+      user-select: none;
     }
 
     /* KPI Grid */
@@ -485,6 +505,61 @@
       margin-top: 14px;
     }
 
+    /* Branch Auth Modal */
+    #branchAuthModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #branchAuthModal.open {
+      display: flex;
+    }
+    .branch-auth-card {
+      background: #fff;
+      border-radius: 14px;
+      max-width: 370px;
+      width: 100%;
+      padding: 22px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.3);
+      direction: rtl;
+      text-align: right;
+    }
+    .branch-auth-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.1rem;
+    }
+    .branch-auth-card p {
+      margin: 0 0 12px;
+      font-size: 0.86rem;
+      color: #475569;
+    }
+    .branch-auth-card input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      margin-bottom: 10px;
+    }
+    .branch-auth-error {
+      display: none;
+      color: #b91c1c;
+      font-size: 0.82rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .branch-auth-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
     /* Toast */
     #toast {
       position: fixed;
@@ -532,7 +607,7 @@
   <div id="alertBanner">
     <span id="alertText">⚠️ يوجد تحويلات واردة بانتظار تأكيد الاستلام!</span>
     <button type="button" onclick="switchTab('inbox')">عرض الوارد الآن</button>
-    <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 تفعيل الصوت</button>
+    <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 إيقاف الصوت</button>
   </div>
 
   <!-- Header -->
@@ -555,12 +630,14 @@
             <option value="المطار">المطار</option>
           </select>
         </div>
+        <button type="button" class="header-btn" onclick="testAlertSound()">🔊 اختبار الصوت</button>
+        <button type="button" class="header-btn" onclick="lockCurrentBranch()">🔒 قفل الفرع</button>
         <span id="modeBadge" class="mode-badge">وضع محلي (تجريبي)</span>
       </div>
     </div>
   </header>
 
-  <main>
+  <main id="mainContent" class="locked">
     <!-- KPIs -->
     <section class="kpi-grid">
       <div class="kpi-card kpi-inbox">
@@ -687,27 +764,124 @@
     </div>
   </div>
 
+  <!-- Branch Password Modal -->
+  <div id="branchAuthModal">
+    <div class="branch-auth-card">
+      <h3 id="branchAuthTitle">دخول الفرع</h3>
+      <p>أدخل كلمة مرور الفرع لفتح لوحة التحويلات وتفعيل التنبيهات.</p>
+      <input id="branchAuthInput" type="password" placeholder="كلمة المرور" autocomplete="off" />
+      <div id="branchAuthError" class="branch-auth-error">كلمة المرور غير صحيحة</div>
+      <div class="branch-auth-actions">
+        <button id="branchAuthCancel" type="button" class="btn btn-outline">إلغاء</button>
+        <button id="branchAuthSubmit" type="button" class="btn btn-primary" style="background:#0f2942;">دخول</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast"></div>
 
   <script>
     // =========================================================================
-    // إعدادات الربط مع Supabase (ضع بيانات مشروعك هنا للتشغيل اللحظي بين الفروع)
+    // إعدادات الربط مع Supabase وكلمات مرور الفروع
     // =========================================================================
     const SUPABASE_URL = 'https://zolvhpteyxwpauxzhquk.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_2Uj0N1XBeZJGCcSQTymZfQ_LqNTsKhF';
 
     const BRANCHES = ['المعادي', 'الجلاء', 'دمياط', 'المطار'];
+    const BRANCH_PASSWORDS = {
+      'المعادي': '1111',
+      'الجلاء': '2222',
+      'دمياط': '3333',
+      'المطار': '4444'
+    };
     const STORAGE_KEY = 'branch_transfers_v3_clean';
 
     let supabaseClient = null;
+    let realtimeChannel = null;
     let useSupabase = false;
     let transfers = [];
     let currentBranch = BRANCHES[0];
+    let isCurrentBranchUnlocked = false;
     let soundEnabled = true;
+    let sharedAudioCtx = null;
     let alertInterval = null;
     let titleBlinkInterval = null;
     const originalTitle = document.title;
+
+    // حالة نافذة كلمة المرور
+    let pendingAuthBranch = null;
+    let onAuthSuccessCb = null;
+    let onAuthCancelCb = null;
+
+    function isBranchUnlocked(branch) {
+      try {
+        return sessionStorage.getItem('branch_auth_' + branch) === 'ok';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function setMainLocked(locked) {
+      const mainEl = document.getElementById('mainContent');
+      if (mainEl) mainEl.classList.toggle('locked', locked);
+    }
+
+    function openBranchAuthModal(branch, onSuccess, onCancel = null) {
+      pendingAuthBranch = branch;
+      onAuthSuccessCb = onSuccess;
+      onAuthCancelCb = onCancel;
+
+      const modal = document.getElementById('branchAuthModal');
+      const title = document.getElementById('branchAuthTitle');
+      const input = document.getElementById('branchAuthInput');
+      const err = document.getElementById('branchAuthError');
+
+      title.textContent = `دخول فرع ${branch}`;
+      input.value = '';
+      err.style.display = 'none';
+      modal.classList.add('open');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function closeBranchAuthModal(runCancel = false) {
+      const modal = document.getElementById('branchAuthModal');
+      modal.classList.remove('open');
+
+      const sel = document.getElementById('currentBranchSelect');
+      if (sel) sel.value = currentBranch;
+
+      const cancelCb = onAuthCancelCb;
+      pendingAuthBranch = null;
+      onAuthSuccessCb = null;
+      onAuthCancelCb = null;
+
+      if (runCancel && typeof cancelCb === 'function') cancelCb();
+    }
+
+    function guardBranchAccess(branch, onSuccess, onCancel = null) {
+      if (isBranchUnlocked(branch)) {
+        if (typeof onSuccess === 'function') onSuccess();
+        return;
+      }
+      openBranchAuthModal(branch, onSuccess, onCancel);
+    }
+
+    function lockCurrentBranch() {
+      try {
+        sessionStorage.removeItem('branch_auth_' + currentBranch);
+      } catch (e) {}
+      isCurrentBranchUnlocked = false;
+      setMainLocked(true);
+      openBranchAuthModal(
+        currentBranch,
+        () => activateBranch(currentBranch),
+        () => {
+          const other = BRANCHES.find(b => b !== currentBranch && isBranchUnlocked(b));
+          if (other) activateBranch(other);
+        }
+      );
+    }
 
     // بيانات تجريبية للوضع المحلي
     function getSeedData() {
@@ -753,23 +927,54 @@
       ];
     }
 
-    // قراءة الفرع من الرابط (?branch=...) أو من التخزين
-    function initBranch() {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const urlBranch = params.get('branch');
-        if (urlBranch && BRANCHES.includes(urlBranch)) {
-          currentBranch = urlBranch;
-        } else {
-          const saved = localStorage.getItem('selected_branch_v3');
-          if (saved && BRANCHES.includes(saved)) currentBranch = saved;
-        }
-      } catch (e) {
-        currentBranch = BRANCHES[0];
-      }
+    function activateBranch(branch) {
+      currentBranch = branch;
+      isCurrentBranchUnlocked = true;
+      setMainLocked(false);
+      try { localStorage.setItem('selected_branch_v3', branch); } catch (e) {}
       const sel = document.getElementById('currentBranchSelect');
       if (sel) sel.value = currentBranch;
       updateToBranchOptions();
+      renderAll();
+      checkPendingAlerts();
+      if (useSupabase) {
+        fetchSupabaseTransfers();
+        subscribeRealtime();
+      }
+    }
+
+    function initBranch() {
+      let targetBranch = BRANCHES[0];
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlBranch = params.get('branch');
+        const saved = localStorage.getItem('selected_branch_v3');
+        if (urlBranch && BRANCHES.includes(urlBranch)) {
+          targetBranch = urlBranch;
+        } else if (saved && BRANCHES.includes(saved)) {
+          targetBranch = saved;
+        }
+      } catch (e) {
+        targetBranch = BRANCHES[0];
+      }
+
+      const sel = document.getElementById('currentBranchSelect');
+      if (sel) sel.value = targetBranch;
+      updateToBranchOptions();
+
+      guardBranchAccess(
+        targetBranch,
+        () => activateBranch(targetBranch),
+        () => {
+          const unlocked = BRANCHES.find(b => isBranchUnlocked(b));
+          if (unlocked) {
+            activateBranch(unlocked);
+          } else {
+            setMainLocked(true);
+            openBranchAuthModal(targetBranch, () => activateBranch(targetBranch));
+          }
+        }
+      );
     }
 
     function updateToBranchOptions() {
@@ -788,11 +993,15 @@
 
     function onBranchChange(branch) {
       if (!BRANCHES.includes(branch)) return;
-      currentBranch = branch;
-      try { localStorage.setItem('selected_branch_v3', branch); } catch (e) {}
-      updateToBranchOptions();
-      renderAll();
-      checkPendingAlerts();
+      const previousBranch = currentBranch;
+      guardBranchAccess(
+        branch,
+        () => activateBranch(branch),
+        () => {
+          const sel = document.getElementById('currentBranchSelect');
+          if (sel) sel.value = previousBranch;
+        }
+      );
     }
 
     function generateTransferNo() {
@@ -812,12 +1021,7 @@
           return;
         }
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          transfers = parsed;
-        } else {
-          transfers = getSeedData();
-          saveLocal();
-        }
+        transfers = Array.isArray(parsed) ? parsed : getSeedData();
       } catch (e) {
         transfers = getSeedData();
       }
@@ -853,6 +1057,7 @@
     }
 
     async function fetchSupabaseTransfers() {
+      if (!supabaseClient) return;
       const { data, error } = await supabaseClient
         .from('transfers')
         .select('*')
@@ -867,11 +1072,16 @@
     }
 
     function subscribeRealtime() {
-      supabaseClient
-        .channel('transfers-realtime')
+      if (!supabaseClient) return;
+      if (realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+      realtimeChannel = supabaseClient
+        .channel(`transfers-realtime-${currentBranch}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'transfers' }, (payload) => {
           fetchSupabaseTransfers();
-          if (payload.eventType === 'INSERT' && payload.new && payload.new.to_branch === currentBranch) {
+          if (payload.eventType === 'INSERT' && payload.new && payload.new.to_branch === currentBranch && isCurrentBranchUnlocked) {
             triggerBrowserNotification(payload.new);
             playChime();
           }
@@ -882,6 +1092,10 @@
     // إنشاء تحويلة جديدة
     async function handleCreateTransfer(e) {
       e.preventDefault();
+      if (!isCurrentBranchUnlocked) {
+        showToast('يرجى إدخال كلمة مرور الفرع أولاً');
+        return;
+      }
       const to_branch = document.getElementById('toBranch').value;
       const transfer_no = document.getElementById('transferNo').value.trim();
       const sender_name = document.getElementById('senderName').value.trim();
@@ -995,7 +1209,6 @@
       document.getElementById('inboxBranchName').textContent = currentBranch;
       document.getElementById('outboxBranchName').textContent = currentBranch;
 
-      // Filter Inbox
       const inQ = (document.getElementById('inboxSearch').value || '').trim().toLowerCase();
       const inStatus = document.getElementById('inboxStatusFilter').value;
       const filteredInbox = inbox.filter(t => {
@@ -1006,7 +1219,6 @@
       });
       renderTable('inboxContainer', filteredInbox, 'inbox');
 
-      // Filter Outbox
       const outQ = (document.getElementById('outboxSearch').value || '').trim().toLowerCase();
       const filteredOutbox = outbox.filter(t => {
         if (!outQ) return true;
@@ -1115,24 +1327,41 @@
     }
 
     // Audio & Persistent Alerts
+    function ensureAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      return sharedAudioCtx;
+    }
+
     function playChime() {
       if (!soundEnabled) return;
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(880, ctx.currentTime);
         osc.frequency.setValueAtTime(660, ctx.currentTime + 0.16);
-        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.setValueAtTime(0.14, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
         osc.stop(ctx.currentTime + 0.45);
       } catch (e) {}
+    }
+
+    function testAlertSound() {
+      soundEnabled = true;
+      document.getElementById('soundToggleBtn').textContent = '🔔 إيقاف الصوت';
+      ensureAudioContext();
+      playChime();
+      showToast('تم تشغيل نغمة اختبار التنبيه');
     }
 
     function toggleSound() {
@@ -1153,7 +1382,9 @@
     }
 
     function checkPendingAlerts() {
-      const pendingCount = transfers.filter(t => t.to_branch === currentBranch && t.status === 'pending').length;
+      const pendingCount = isCurrentBranchUnlocked
+        ? transfers.filter(t => t.to_branch === currentBranch && t.status === 'pending').length
+        : 0;
       const banner = document.getElementById('alertBanner');
       const text = document.getElementById('alertText');
 
@@ -1181,82 +1412,31 @@
       }
     }
 
-      // Boot
-  document.addEventListener('DOMContentLoaded', () => {
-    initBranch();
-    generateTransferNo();
-    initDataSource();
-  });
-</script>
+    // Boot & Modal Listeners
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('branchAuthCancel').addEventListener('click', () => closeBranchAuthModal(true));
+      document.getElementById('branchAuthSubmit').addEventListener('click', () => {
+        const input = document.getElementById('branchAuthInput');
+        const err = document.getElementById('branchAuthError');
+        const val = input.value.trim();
+        if (BRANCH_PASSWORDS[pendingAuthBranch] === val) {
+          try { sessionStorage.setItem('branch_auth_' + pendingAuthBranch, 'ok'); } catch (e) {}
+          const cb = onAuthSuccessCb;
+          closeBranchAuthModal(false);
+          if (typeof cb === 'function') cb();
+        } else {
+          err.style.display = 'block';
+          input.select();
+        }
+      });
+      document.getElementById('branchAuthInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') document.getElementById('branchAuthSubmit').click();
+      });
 
-<div id="branchAuthModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:16px;">
-  <div style="background:#fff;border-radius:12px;max-width:360px;width:100%;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.25);direction:rtl;text-align:right;">
-    <h3 id="branchAuthTitle" style="margin:0 0 8px;font-size:18px;">دخول الفرع</h3>
-    <p style="margin:0 0 12px;font-size:13px;color:#475569;">أدخل كلمة مرور الفرع لفتح لوحة التحويلات وتفعيل التنبيهات.</p>
-    <input id="branchAuthInput" type="password" placeholder="كلمة المرور" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:10px;box-sizing:border-box;" />
-    <div id="branchAuthError" style="display:none;color:#b91c1c;font-size:12px;margin-bottom:10px;">كلمة المرور غير صحيحة</div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;">
-      <button id="branchAuthCancel" type="button" style="padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">إلغاء</button>
-      <button id="branchAuthSubmit" type="button" style="padding:8px 16px;border:0;background:#0f2942;color:#fff;border-radius:8px;cursor:pointer;">دخول</button>
-    </div>
-  </div>
-</div>
-
-<script>
-const BRANCH_PASSWORDS = {
-  'المعادي': '1111',
-  'الجلاء': '2222',
-  'دمياط': '3333',
-  'المطار': '4444'
-};
-
-let pendingBranchTarget = null;
-let onBranchAuthSuccess = null;
-
-function isBranchUnlocked(branch) {
-  return sessionStorage.getItem('branch_auth_' + branch) === 'ok';
-}
-
-function openBranchAuthModal(branch, onSuccess) {
-  pendingBranchTarget = branch;
-  onBranchAuthSuccess = onSuccess;
-  document.getElementById('branchAuthTitle').textContent = `دخول فرع ${branch}`;
-  document.getElementById('branchAuthInput').value = '';
-  document.getElementById('branchAuthError').style.display = 'none';
-  document.getElementById('branchAuthModal').style.display = 'flex';
-  setTimeout(() => document.getElementById('branchAuthInput').focus(), 50);
-}
-
-function closeBranchAuthModal(revert = true) {
-  document.getElementById('branchAuthModal').style.display = 'none';
-  if (revert && typeof currentBranch !== 'undefined') {
-    const sel = document.getElementById('branchSelect');
-    if (sel) sel.value = currentBranch;
-  }
-  pendingBranchTarget = null;
-  onBranchAuthSuccess = null;
-}
-
-function guardBranchAccess(branch, onSuccess) {
-  if (isBranchUnlocked(branch)) return onSuccess();
-  openBranchAuthModal(branch, onSuccess);
-}
-
-document.getElementById('branchAuthCancel').addEventListener('click', () => closeBranchAuthModal(true));
-document.getElementById('branchAuthSubmit').addEventListener('click', () => {
-  const val = document.getElementById('branchAuthInput').value.trim();
-  if (BRANCH_PASSWORDS[pendingBranchTarget] === val) {
-    sessionStorage.setItem('branch_auth_' + pendingBranchTarget, 'ok');
-    const cb = onBranchAuthSuccess;
-    closeBranchAuthModal(false);
-    if (typeof cb === 'function') cb();
-  } else {
-    document.getElementById('branchAuthError').style.display = 'block';
-  }
-});
-document.getElementById('branchAuthInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') document.getElementById('branchAuthSubmit').click();
-});
-</script>
+      initBranch();
+      generateTransferNo();
+      initDataSource();
+    });
+  </script>
 </body>
 </html>
